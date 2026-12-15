@@ -28,3 +28,8 @@
 ## Sửa sau build (15/12, kiểm lại trước khi giao)
 - background.js: bỏ chuyển tiếp NAVADL_CHANNEL_PROGRESS (gây vòng lặp vô hạn vì background tự nhận lại tin mình gửi qua runtime.sendMessage; tin từ content script đã tới popup trực tiếp). Đã kiểm lại bằng node --check.
 - manifest.json: bỏ `web_accessible_resources: []` rỗng (MV3 yêu cầu dạng object, để rỗng dễ bị Chrome báo).
+
+## v1.0.1 — sửa lỗi anh báo 15/12 (kênh @satisfyingfinds09, di chuột vào lưới kênh không thấy nút)
+- Nguyên nhân thật: nút v1.0.0 neo vào container của thẻ <video>. Trang lưới kênh TikTok/IG không có thẻ <video> nào nên không có nút; container tìm được lại quá to nên nút trôi lên góc phải trang (đúng cái nút đỏ ở góc phải trong ảnh anh gửi).
+- Sửa: 1 nút duy nhất position:fixed, dùng mouseover toàn trang để tìm ô đang hover — <video> đang phát, hoặc ô lưới <a href="/@user/video/ID"> (TikTok) / /reel/ /p/ (IG) — rồi đặt nút ở góc phải trên của đúng ô đó. Bấm nút trên ô lưới thì lấy metadata bằng API TikTok item/detail theo videoId, hoặc fetch trang bài IG.
+- Đã kiểm: node --check cả 4 file JS pass, manifest parse pass, không còn tham chiếu scanVideos/attachButton cũ. Chưa test tải thật trên trình duyệt đăng nhập — anh test lại trên đúng kênh @satisfyingfinds09.

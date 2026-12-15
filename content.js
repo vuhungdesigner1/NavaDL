@@ -87,7 +87,13 @@
   }
   function currentChannelGuess() {
     const m = location.pathname.match(/^\/@([A-Za-z0-9._-]+)/);
-    return m ? m[1] : "unknown";
+    if (m) return m[1];
+    // Instagram: /tenkenh/ hoặc /tenkenh/reels/ — bỏ qua các trang hệ thống
+    if (IS_IG) {
+      const seg = location.pathname.split("/").filter(Boolean)[0] || "";
+      if (seg && !["reel", "reels", "p", "explore", "direct", "stories", "accounts"].includes(seg)) return seg;
+    }
+    return "unknown";
   }
 
   /* ---------- Instagram ---------- */
@@ -141,67 +147,119 @@
     return { platform: PLATFORM, channel: "unknown", views: 0, comments: 0, date: fmtDate(Date.now()), url: videoEl ? videoEl.src : null, videoId: "" };
   }
 
-  /* ---------- Nút hover ---------- */
-  const btnMap = new WeakMap();
-  let hoverVideo = null;
+  /* ---------- Nút hover — 1 nút duy nhất, position:fixed, bám theo ô đang hover ----------
+     Lỗi v1.0.0 (anh báo 15/12, kênh @satisfyingfinds09): nút cũ neo vào container
+     của <video> — container tìm được quá to (cả trang) nên nút hiện ở góc phải
+     trang, còn trang lưới kênh TikTok/IG thì không có thẻ <video> nào nên không
+     có nút nào cả. Cách sửa: không neo vào container nữa; dùng 1 nút fixed duy
+     nhất, di chuột tới đâu thì nút nhảy tới góc phải trên của đúng ô/video đó. */
+  const hoverBtn = document.createElement("button");
+  hoverBtn.className = "navadl-hover-btn navadl-fixed-btn";
+  hoverBtn.type = "button";
+  hoverBtn.title = "Tải video này (NavaDL — không logo, chất lượng cao nhất)";
+  hoverBtn.textContent = "⬇";
+  document.documentElement.appendChild(hoverBtn);
+  let hoverTarget = null; // {kind:'video', video} | {kind:'tile', videoId, channel, href}
 
-  function findVideoContainer(video) {
-    // container gần nhất có kích thước đáng kể, để nút neo đúng video đó
-    let el = video.parentElement;
-    for (let i = 0; i < 5 && el; i++) {
-      const r = el.getBoundingClientRect();
-      if (r.width >= 200 && r.height >= 200) return el;
-      el = el.parentElement;
-    }
-    return video.parentElement || video;
+  function tileFromEventTarget(t) {
+    if (!t || !t.closest) return null;
+    // TikTok lưới kênh / tìm kiếm: <a href="/@user/video/123">
+    const a = t.closest('a[href*="/video/"], a[href*="/reel/"], a[href*="/p/"]');
+    if (!a) return null;
+    const href = a.getAttribute("href") || "";
+    let m = href.match(/\/video\/(\d+)/);
+    if (m) return { kind: "tile", videoId: m[1], channel: currentChannelGuess(), href, el: a };
+    m = href.match(/\/(?:reel|p)\/([A-Za-z0-9_-]+)/);
+    if (m) return { kind: "tile", videoId: m[1], channel: currentChannelGuess(), href, el: a };
+    return null;
   }
+  function targetFromEventTarget(t) {
+    if (!t || !t.closest) return null;
+    const v = t.closest ? t.closest("video") : null;
+    // Ưu tiên video đang phát (trang xem video / feed), nếu không có thì ô lưới
+    if (v && (v.src || v.currentSrc)) return { kind: "video", video: v, el: v };
+    // Nếu chuột đang trên 1 thẻ video nhưng chưa có src thì vẫn tính là video
+    if (v) return { kind: "video", video: v, el: v };
+    return tileFromEventTarget(t);
+  }
+  function positionBtnFor(target) {
+    const el = target.el;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (!r || r.width < 40 || r.height < 40) return;
+    hoverBtn.style.left = Math.max(4, r.right - 54) + "px";
+    hoverBtn.style.top = Math.max(4, r.top + 10) + "px";
+    hoverBtn.style.right = "auto";
+  }
+  function showHoverBtn(target) {
+    hoverTarget = target;
+    positionBtnFor(target);
+    hoverBtn.classList.add("navadl-show");
+  }
+  function hideHoverBtn() { hoverTarget = null; hoverBtn.classList.remove("navadl-show"); }
 
-  function attachButton(video) {
-    if (btnMap.has(video)) return;
-    const container = findVideoContainer(video);
-    if (!container || container.dataset.navadlWrap) {
-      // container đã được bọc bởi video khác thì vẫn tạo nút riêng neo vào video
+  document.addEventListener("mouseover", (e) => {
+    if (e.target === hoverBtn) return;
+    const target = targetFromEventTarget(e.target);
+    if (target) showHoverBtn(target);
+    else if (!hoverBtn.contains(e.target)) hideHoverBtn();
+  }, true);
+  document.addEventListener("mouseout", (e) => {
+    // Chỉ ẩn khi chuột rời hẳn khỏi ô/video và không đi sang nút
+    if (e.relatedTarget === hoverBtn || hoverBtn.contains(e.relatedTarget)) return;
+    const target = e.relatedTarget ? targetFromEventTarget(e.relatedTarget) : null;
+    if (!target) hideHoverBtn();
+  }, true);
+  // Cuộn trang thì nút phải bám theo ô (hoặc ẩn đi nếu ô đã cuộn khỏi màn hình)
+  document.addEventListener("scroll", () => {
+    if (!hoverTarget) return;
+    const r = hoverTarget.el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) hideHoverBtn();
+    else positionBtnFor(hoverTarget);
+  }, true);
+
+  async function getMetaForTile(tile) {
+    if (IS_TIKTOK) {
+      const item = await tiktokApiItemDetail(tile.videoId);
+      if (item) return tiktokMeta(item, null);
+      return { platform: "TikTok", channel: tile.channel || currentChannelGuess(), views: 0, comments: 0, date: fmtDate(Date.now()), url: null, videoId: tile.videoId };
     }
-    const btn = document.createElement("button");
-    btn.className = "navadl-hover-btn";
-    btn.type = "button";
-    btn.title = "Tải video này (NavaDL — không logo, chất lượng cao nhất)";
-    btn.textContent = "⬇";
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation(); e.preventDefault();
-      if (btn.classList.contains("navadl-busy")) return;
-      btn.classList.add("navadl-busy");
-      btn.textContent = "…";
-      try {
-        const meta = await getSingleMeta(video);
-        const res = await chrome.runtime.sendMessage({ type: "NAVADL_DOWNLOAD_SINGLE", meta });
-        if (res && res.ok === false) alert("NavaDL: " + (res.error || "không tải được video này."));
-      } catch (err) {
-        alert("NavaDL: " + (err && err.message ? err.message : err));
+    // Instagram: fetch trang bài để lấy og:video + số liệu
+    try {
+      const r = await fetch("https://www.instagram.com" + tile.href.split("?")[0], { credentials: "include" });
+      if (r.ok) {
+        const html = await r.text();
+        const vm = html.match(/"video_url":"(https:[^"]+)"/) || html.match(/<meta property="og:video" content="([^"]+)"/);
+        const tm = html.match(/"taken_at_timestamp":(\d+)/);
+        const cm = html.match(/"edge_media_to_comment":\{"count":(\d+)/);
+        const vw = html.match(/"video_view_count":(\d+)/);
+        return { platform: "Instagram", channel: tile.channel || currentChannelGuess(), views: num(vw && vw[1]), comments: num(cm && cm[1]), date: fmtDate(tm ? tm[1] * 1000 : Date.now()), url: vm ? vm[1].replace(/\\u0026/g, "&").replace(/\\\//g, "/") : null, videoId: tile.videoId };
       }
-      btn.classList.remove("navadl-busy");
-      btn.textContent = "⬇";
-    });
-    // Neo nút vào container của video này
-    const host = container;
-    const cs = getComputedStyle(host);
-    if (cs.position === "static") host.classList.add("navadl-hover-wrap");
-    host.appendChild(btn);
-    btnMap.set(video, btn);
-
-    video.addEventListener("mouseenter", () => { hoverVideo = video; showBtn(video); });
-    video.addEventListener("mouseleave", () => { if (hoverVideo === video) hoverVideo = null; hideBtn(video); });
-    host.addEventListener("mouseenter", () => { hoverVideo = video; showBtn(video); });
-    host.addEventListener("mouseleave", () => { if (hoverVideo === video) hoverVideo = null; hideBtn(video); });
+    } catch (e) {}
+    return { platform: "Instagram", channel: tile.channel || currentChannelGuess(), views: 0, comments: 0, date: fmtDate(Date.now()), url: null, videoId: tile.videoId };
   }
-  function showBtn(video) { const b = btnMap.get(video); if (b) b.classList.add("navadl-show"); }
-  function hideBtn(video) { const b = btnMap.get(video); if (b) b.classList.remove("navadl-show"); }
 
-  function scanVideos() {
-    document.querySelectorAll("video").forEach((v) => {
-      if (v.src || v.currentSrc) attachButton(v);
-    });
-  }
+  hoverBtn.addEventListener("click", async (e) => {
+    e.stopPropagation(); e.preventDefault();
+    if (!hoverTarget || hoverBtn.classList.contains("navadl-busy")) return;
+    const target = hoverTarget;
+    hoverBtn.classList.add("navadl-busy");
+    hoverBtn.textContent = "…";
+    try {
+      const meta = target.kind === "video" ? await getSingleMeta(target.video) : await getMetaForTile(target);
+      if (!meta.url) { alert("NavaDL: không lấy được link video này (TikTok/IG có thể đã đổi cách nhúng video). Thử mở hẳn video đó ra rồi bấm nút lại."); return; }
+      const res = await chrome.runtime.sendMessage({ type: "NAVADL_DOWNLOAD_SINGLE", meta });
+      if (res && res.ok === false) alert("NavaDL: " + (res.error || "không tải được video này."));
+    } catch (err) {
+      alert("NavaDL: " + (err && err.message ? err.message : err));
+    } finally {
+      hoverBtn.classList.remove("navadl-busy");
+      hoverBtn.textContent = "⬇";
+    }
+  });
+  // Giữ nút hiện khi chuột đi từ ô sang nút
+  hoverBtn.addEventListener("mouseenter", () => { if (hoverTarget) hoverBtn.classList.add("navadl-show"); });
+  hoverBtn.addEventListener("mouseleave", hideHoverBtn);
 
   /* ---------- Bulk kênh ---------- */
   let channelRunning = false;
@@ -352,8 +410,6 @@
     }
   });
 
-  // Quét video mới khi feed cuộn / đổi trang (SPA)
-  const obs = new MutationObserver(() => scanVideos());
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  scanVideos();
+  // Nút hover v1.0.1 dùng event delegation (mouseover toàn trang) nên không cần
+  // quét <video> nữa — lưới kênh không có thẻ <video> vẫn hiện nút bình thường.
 })();
