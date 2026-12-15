@@ -102,6 +102,23 @@ $("btnRegrant").addEventListener("click", async () => {
   } catch (e) { log("Không cấp lại được quyền: " + (e && e.message || e), true); }
 });
 
+// Kiểm tra ghi thư mục: ghi 1 file thử navadl-test.txt, báo rõ OK hay lỗi gì.
+// Dùng để chẩn đoán nhanh khi tải video vẫn hỏi nơi lưu / lỗi.
+$("btnTestFolder").addEventListener("click", async () => {
+  try {
+    const dir = await getDirHandle();
+    if (!dir) { log("Chưa chọn thư mục nào — bấm 'Chọn thư mục lưu' trước.", true); return; }
+    let perm = await dir.queryPermission({ mode: "readwrite" });
+    if (perm !== "granted") perm = await dir.requestPermission({ mode: "readwrite" }).catch(() => "denied");
+    if (perm !== "granted") { log("Chưa cấp được quyền ghi vào thư mục — bấm Allow khi Chrome hỏi.", true); return; }
+    const fh = await dir.getFileHandle("navadl-test.txt", { create: true });
+    const w = await fh.createWritable();
+    await w.write("NavaDL test " + new Date().toISOString());
+    await w.close();
+    log("Ghi thử OK vào thư mục: " + (dir.name || "") + " (file navadl-test.txt).");
+  } catch (e) { log("Ghi thử LỖI: " + (e && e.message || e), true); }
+});
+
 $("btnSettings").addEventListener("click", async () => {
   await chrome.tabs.create({ url: "chrome://settings/downloads" });
 });
