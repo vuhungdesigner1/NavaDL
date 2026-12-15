@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>NavaDL</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>⬇ NavaDL <span class="ver">v1.0.0</span></h1>
+  <div id="pageInfo" class="info">Đang đọc tab hiện tại…</div>
+
+  <div class="row">
+    <label for="count">Số video tải cả kênh:</label>
+    <input id="count" type="number" min="1" max="200" value="10">
+  </div>
+
+  <button id="btnCurrent" class="primary">⬇ Tải video đang xem</button>
+  <button id="btnChannel" class="primary">📥 Tải cả kênh</button>
+  <button id="btnStop" class="danger" disabled>Dừng</button>
+
+  <hr>
+  <button id="btnFolder">📁 Chọn thư mục lưu</button>
+  <div id="folderName" class="info">Thư mục lưu: mặc định (Downloads của Chrome)</div>
+  <label class="check"><input type="checkbox" id="askEach"> Hỏi nơi lưu mỗi lần tải</label>
+
+  <div id="progressWrap" hidden>
+    <div id="progressBar"><div id="progressFill"></div></div>
+    <div id="progressText"></div>
+  </div>
+  <ul id="log"></ul>
+  <script src="popup.js"></script>
+</body>
+</html>
