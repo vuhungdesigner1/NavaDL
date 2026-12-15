@@ -1,9 +1,8 @@
-/* NavaDL background service worker (MV3) — v1.0.3
+/* NavaDL background service worker (MV3) — v1.0.4
    - Đã chọn thư mục -> ghi qua offscreen + File System Access API.
-     Ghi lỗi thì BÁO ĐÚNG LÝ DO, không rơi về tải thường nữa: tải thường
-     vừa hiện Save As sai tên (UUID do CDN đặt), vừa hay lỗi mạng
-     "Check internet connection" vì CDN TikTok từ chối request của
-     trình tải Chrome (không có Referer/cookie của trang).
+     Ghi lỗi (hay gặp: Chrome thu hồi quyền ghi sau khi mở lại Chrome /
+     tải lại extension) thì KHÔNG để mất video: tải tạm về Downloads bằng
+     bytes tự fetch (tên chuẩn), và báo rõ cần cấp lại quyền thư mục.
    - Chưa chọn thư mục -> tự fetch lấy bytes rồi mới đưa cho chrome.downloads
      qua blob URL (tránh CDN từ chối + sai tên file).
    - Checkbox "Hỏi nơi lưu mỗi lần tải" -> saveAs: true.
@@ -56,12 +55,32 @@ function vnOffscreenError(code) {
   return "Không ghi được vào thư mục đã chọn.";
 }
 
+async function downloadViaBlob(url, filename, saveAs) {
+  // Tự fetch lấy bytes rồi tải qua blob URL: tránh CDN TikTok từ chối trình
+  // tải của Chrome ("Check internet connection") và tránh sai tên file
+  // (UUID do CDN đặt). Trả {ok} hoặc {ok:false, error}.
+  try {
+    const resp = await fetch(url, { credentials: "include" });
+    if (!resp.ok) return { ok: false, error: "fetch HTTP " + resp.status };
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const id = await chrome.downloads.download({ url: blobUrl, filename, saveAs: !!saveAs });
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+    return { ok: true, filename, via: saveAs ? "saveAs" : "downloads", downloadId: id };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) };
+  }
+}
+
 async function downloadOne(meta, index) {
   if (!meta || !meta.url) return { ok: false, error: "Không lấy được link video (TikTok/IG có thể đã đổi cách nhúng video)." };
   const filename = buildFilename(meta, index || 1);
   const { askEachTime, folderName } = await getSettings();
 
-  // 1) Đã chọn thư mục -> chỉ ghi qua offscreen, lỗi thì báo đúng lý do
+  // 1) Đã chọn thư mục -> thử ghi qua offscreen. Ghi lỗi (hay gặp nhất là
+  //    Chrome thu hồi quyền ghi sau khi mở lại Chrome / tải lại extension)
+  //    thì ĐỪNG để anh mất video: tải tạm về Downloads bằng bytes tự fetch
+  //    (tên chuẩn, không hộp Save As sai tên), và báo rõ cần cấp lại quyền.
   if (folderName) {
     let offscreenError = null;
     try {
@@ -69,23 +88,16 @@ async function downloadOne(meta, index) {
       if (r && r.ok) return { ok: true, filename, via: "folder" };
       offscreenError = (r && r.error) || "write-failed";
     } catch (e) { offscreenError = String(e && e.message || e); }
-    return { ok: false, error: vnOffscreenError(offscreenError), offscreenError };
+    const warn = vnOffscreenError(offscreenError);
+    const fb = await downloadViaBlob(meta.url, filename, false);
+    if (fb.ok) return { ok: true, filename, via: "downloads", downloadId: fb.downloadId, folderWarn: warn + " File này lưu tạm vào Downloads." };
+    return { ok: false, error: warn + " Tải tạm về Downloads cũng lỗi (" + (fb.error || "?") + ").", offscreenError };
   }
 
-  // 2) Chưa chọn thư mục -> tự fetch lấy bytes rồi tải qua blob URL.
-  //    Đưa link TikTok thẳng cho chrome.downloads hay bị CDN từ chối
-  //    ("Check internet connection") và tên file bị đổi thành UUID.
+  // 2) Chưa chọn thư mục -> tải về Downloads qua blob URL
   if (!askEachTime) {
-    try {
-      const resp = await fetch(meta.url, { credentials: "include" });
-      if (resp.ok) {
-        const blob = await resp.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const id = await chrome.downloads.download({ url: blobUrl, filename, saveAs: false });
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
-        return { ok: true, filename, via: "downloads", downloadId: id };
-      }
-    } catch (e) { /* rơi xuống tải thẳng */ }
+    const fb = await downloadViaBlob(meta.url, filename, false);
+    if (fb.ok) return fb;
   }
 
   // 3) Hỏi nơi lưu mỗi lần, hoặc fetch bytes thất bại -> tải thẳng (đường cuối)
