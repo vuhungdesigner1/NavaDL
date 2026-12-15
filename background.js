@@ -1,8 +1,12 @@
-/* NavaDL background service worker (MV3)
-   - Nhận yêu cầu tải, đặt tên file chuẩn, chọn đường tải:
-     (1) có thư mục đã chọn -> offscreen document ghi file qua File System Access API
-     (2) không có / ghi lỗi -> chrome.downloads.download (thư mục Downloads mặc định)
-   - Checkbox "Hỏi nơi lưu mỗi lần tải" -> saveAs: true
+/* NavaDL background service worker (MV3) — v1.0.3
+   - Đã chọn thư mục -> ghi qua offscreen + File System Access API.
+     Ghi lỗi thì BÁO ĐÚNG LÝ DO, không rơi về tải thường nữa: tải thường
+     vừa hiện Save As sai tên (UUID do CDN đặt), vừa hay lỗi mạng
+     "Check internet connection" vì CDN TikTok từ chối request của
+     trình tải Chrome (không có Referer/cookie của trang).
+   - Chưa chọn thư mục -> tự fetch lấy bytes rồi mới đưa cho chrome.downloads
+     qua blob URL (tránh CDN từ chối + sai tên file).
+   - Checkbox "Hỏi nơi lưu mỗi lần tải" -> saveAs: true.
 */
 "use strict";
 
@@ -42,36 +46,51 @@ async function downloadViaOffscreen(url, filename) {
   return res;
 }
 
+// Dịch mã lỗi ghi thư mục thành câu tiếng Việt anh đọc được
+function vnOffscreenError(code) {
+  if (code === "no-folder") return "Chưa chọn thư mục lưu — bấm icon NavaDL → 'Chọn thư mục lưu'.";
+  if (code === "need-grant") return "Chrome đã thu hồi quyền ghi vào thư mục đã chọn — bấm icon NavaDL → 'Cho phép lại thư mục đã chọn' rồi tải lại.";
+  if (code && code.indexOf("fetch HTTP") === 0) return "TikTok/IG từ chối tải video (" + code + ") — thử mở hẳn video đó ra rồi bấm nút lại.";
+  if (code && /fetch|network|Failed to fetch/i.test(code)) return "Không tải được video từ TikTok/IG (" + code + ") — thử mở hẳn video đó ra rồi bấm nút lại, hoặc chụp dòng này gửi em.";
+  if (code) return "Không ghi được vào thư mục đã chọn (" + code + ").";
+  return "Không ghi được vào thư mục đã chọn.";
+}
+
 async function downloadOne(meta, index) {
   if (!meta || !meta.url) return { ok: false, error: "Không lấy được link video (TikTok/IG có thể đã đổi cách nhúng video)." };
   const filename = buildFilename(meta, index || 1);
-  const { askEachTime } = await getSettings();
+  const { askEachTime, folderName } = await getSettings();
 
-  // 1) Hỏi nơi lưu mỗi lần -> hộp thoại Save As của Chrome
-  if (askEachTime) {
-    const id = await chrome.downloads.download({ url: meta.url, filename, saveAs: true });
-    return { ok: true, filename, via: "saveAs", downloadId: id };
+  // 1) Đã chọn thư mục -> chỉ ghi qua offscreen, lỗi thì báo đúng lý do
+  if (folderName) {
+    let offscreenError = null;
+    try {
+      const r = await downloadViaOffscreen(meta.url, filename);
+      if (r && r.ok) return { ok: true, filename, via: "folder" };
+      offscreenError = (r && r.error) || "write-failed";
+    } catch (e) { offscreenError = String(e && e.message || e); }
+    return { ok: false, error: vnOffscreenError(offscreenError), offscreenError };
   }
 
-  // 2) Đã chọn thư mục -> ghi qua offscreen + File System Access API
-  let offscreenError = null;
-  try {
-    const r = await downloadViaOffscreen(meta.url, filename);
-    if (r && r.ok) return { ok: true, filename, via: "folder" };
-    offscreenError = (r && r.error) || "write-failed";
-    // ghi lỗi -> rơi xuống fallback, không báo lỗi vội
-  } catch (e) { offscreenError = String(e && e.message || e); }
+  // 2) Chưa chọn thư mục -> tự fetch lấy bytes rồi tải qua blob URL.
+  //    Đưa link TikTok thẳng cho chrome.downloads hay bị CDN từ chối
+  //    ("Check internet connection") và tên file bị đổi thành UUID.
+  if (!askEachTime) {
+    try {
+      const resp = await fetch(meta.url, { credentials: "include" });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const id = await chrome.downloads.download({ url: blobUrl, filename, saveAs: false });
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+        return { ok: true, filename, via: "downloads", downloadId: id };
+      }
+    } catch (e) { /* rơi xuống tải thẳng */ }
+  }
 
-  // 3) Fallback: chrome.downloads vào thư mục Downloads mặc định
-  // LƯU Ý: nếu Chrome đang bật Settings > Downloads > "Ask where to save each
-  // file before downloading" thì dù saveAs:false Chrome vẫn hiện hộp Save As,
-  // và tên gợi ý lúc đó Chrome lấy từ link TikTok (dạng UUID, không .mp4) chứ
-  // không dùng tên chuẩn mình đặt. Cách tắt: xem popup > "Mở cài đặt Downloads".
-  const settings = await getSettings();
-  const id = await chrome.downloads.download({ url: meta.url, filename, saveAs: false });
-  return { ok: true, filename, via: "downloads", downloadId: id,
-    warnFolder: !!(settings.folderName && offscreenError),
-    offscreenError: offscreenError || undefined };
+  // 3) Hỏi nơi lưu mỗi lần, hoặc fetch bytes thất bại -> tải thẳng (đường cuối)
+  const id = await chrome.downloads.download({ url: meta.url, filename, saveAs: !!askEachTime });
+  return { ok: true, filename, via: askEachTime ? "saveAs" : "downloads", downloadId: id };
 }
 
 let lastBatch = { count: 0 };
