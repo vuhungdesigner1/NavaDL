@@ -33,3 +33,9 @@
 - Nguyên nhân thật: nút v1.0.0 neo vào container của thẻ <video>. Trang lưới kênh TikTok/IG không có thẻ <video> nào nên không có nút; container tìm được lại quá to nên nút trôi lên góc phải trang (đúng cái nút đỏ ở góc phải trong ảnh anh gửi).
 - Sửa: 1 nút duy nhất position:fixed, dùng mouseover toàn trang để tìm ô đang hover — <video> đang phát, hoặc ô lưới <a href="/@user/video/ID"> (TikTok) / /reel/ /p/ (IG) — rồi đặt nút ở góc phải trên của đúng ô đó. Bấm nút trên ô lưới thì lấy metadata bằng API TikTok item/detail theo videoId, hoặc fetch trang bài IG.
 - Đã kiểm: node --check cả 4 file JS pass, manifest parse pass, không còn tham chiếu scanVideos/attachButton cũ. Chưa test tải thật trên trình duyệt đăng nhập — anh test lại trên đúng kênh @satisfyingfinds09.
+
+## v1.0.2 — sửa lỗi anh báo 15/12 11:35 (đã chọn thư mục mà vẫn hiện hộp Save As, tên file là UUID)
+- Nguyên nhân: (1) Chrome thu hồi quyền ghi thư mục sau khi mở lại trình duyệt; offscreen gọi requestPermission nhưng không có user gesture nên bị từ chối ngay, extension rơi về chrome.downloads thường. (2) Nếu Chrome đang bật Settings > Downloads > 'Ask where to save each file before downloading' (hoặc ô 'Hỏi nơi lưu mỗi lần tải' trong popup đang tích) thì Chrome vẫn hiện Save As dù saveAs:false, và tên gợi ý lúc đó Chrome lấy từ link TikTok (dạng UUID, không .mp4) chứ không dùng tên chuẩn mình đặt.
+- Sửa: popup xin requestPermission NGAY trong cú bấm 'Chọn thư mục lưu' (có gesture); offscreen chỉ queryPermission, không gọi requestPermission nữa; thêm nút 'Cho phép lại thư mục đã chọn' và 'Mở cài đặt Downloads Chrome' trong popup; khi rơi về tải thường mà thư mục đã chọn thì báo rõ cho anh biết lý do.
+- Cách dùng đúng (không hỏi nữa): bỏ tích 'Hỏi nơi lưu mỗi lần tải' + tắt 'Ask where to save' trong chrome://settings/downloads + bấm 'Cho phép lại thư mục' sau mỗi lần mở lại Chrome.
+- Đã kiểm: node --check cả 4 file JS pass, manifest parse pass.

@@ -54,15 +54,24 @@ async function downloadOne(meta, index) {
   }
 
   // 2) Đã chọn thư mục -> ghi qua offscreen + File System Access API
+  let offscreenError = null;
   try {
     const r = await downloadViaOffscreen(meta.url, filename);
     if (r && r.ok) return { ok: true, filename, via: "folder" };
+    offscreenError = (r && r.error) || "write-failed";
     // ghi lỗi -> rơi xuống fallback, không báo lỗi vội
-  } catch (e) { /* fallback bên dưới */ }
+  } catch (e) { offscreenError = String(e && e.message || e); }
 
   // 3) Fallback: chrome.downloads vào thư mục Downloads mặc định
+  // LƯU Ý: nếu Chrome đang bật Settings > Downloads > "Ask where to save each
+  // file before downloading" thì dù saveAs:false Chrome vẫn hiện hộp Save As,
+  // và tên gợi ý lúc đó Chrome lấy từ link TikTok (dạng UUID, không .mp4) chứ
+  // không dùng tên chuẩn mình đặt. Cách tắt: xem popup > "Mở cài đặt Downloads".
+  const settings = await getSettings();
   const id = await chrome.downloads.download({ url: meta.url, filename, saveAs: false });
-  return { ok: true, filename, via: "downloads", downloadId: id };
+  return { ok: true, filename, via: "downloads", downloadId: id,
+    warnFolder: !!(settings.folderName && offscreenError),
+    offscreenError: offscreenError || undefined };
 }
 
 let lastBatch = { count: 0 };

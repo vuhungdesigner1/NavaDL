@@ -34,11 +34,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const dir = await getHandle();
       if (!dir) return { ok: false, error: "no-folder" };
       // Xin lại quyền ghi nếu Chrome đã thu hồi (cần gesture — nếu không được thì fallback)
+      // Chỉ kiểm tra, KHÔNG gọi requestPermission ở đây: offscreen không có
+      // user gesture nên Chrome sẽ từ chối ngay. Quyền phải được cấp lại trong
+      // popup (nút "Cho phép lại thư mục đã chọn") — chỗ đó có cú bấm của anh.
       const perm = await dir.queryPermission({ mode: "readwrite" });
-      if (perm !== "granted") {
-        const req = await dir.requestPermission({ mode: "readwrite" }).catch(() => "denied");
-        if (req !== "granted") return { ok: false, error: "permission-denied" };
-      }
+      if (perm !== "granted") return { ok: false, error: "need-grant" };
       const resp = await fetch(msg.url, { credentials: "include" });
       if (!resp.ok) return { ok: false, error: "fetch HTTP " + resp.status };
       const blob = await resp.blob();

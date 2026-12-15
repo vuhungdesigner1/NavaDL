@@ -76,15 +76,34 @@ $("btnFolder").addEventListener("click", async () => {
   try {
     if (!window.showDirectoryPicker) { log("Trình duyệt này không hỗ trợ chọn thư mục. File sẽ lưu vào Downloads.", true); return; }
     const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+    // Xin quyền ghi NGAY trong cú bấm này (có user gesture) — để sau này
+    // offscreen ghi được mà không cần hỏi lại.
+    const perm = await dir.requestPermission({ mode: "readwrite" }).catch(() => "denied");
+    if (perm !== "granted") { log("Chưa cấp quyền ghi vào thư mục này — bấm Allow khi Chrome hỏi.", true); return; }
     await saveDirHandle(dir);
     await chrome.storage.local.set({ folderName: dir.name });
     await chrome.runtime.sendMessage({ type: "NAVADL_SET_FOLDER_NAME", name: dir.name }).catch(() => {});
     $("folderName").textContent = "Thư mục lưu: " + dir.name;
-    log("Đã chọn thư mục: " + dir.name);
+    log("Đã chọn thư mục: " + dir.name + " (đã cấp quyền ghi).");
   } catch (e) {
     if (e && e.name === "AbortError") return; // anh bấm Hủy
     log("Không chọn được thư mục: " + (e && e.message || e), true);
   }
+});
+
+// Cho phép lại thư mục đã chọn (sau khi mở lại Chrome, quyền có thể bị thu hồi)
+$("btnRegrant").addEventListener("click", async () => {
+  try {
+    const dir = await getDirHandle();
+    if (!dir) { log("Chưa chọn thư mục nào — bấm 'Chọn thư mục lưu' trước.", true); return; }
+    const perm = await dir.requestPermission({ mode: "readwrite" }).catch(() => "denied");
+    if (perm === "granted") log("Đã cấp lại quyền ghi vào thư mục: " + (dir.name || ""));
+    else log("Chưa cấp được quyền — bấm Allow khi Chrome hỏi.", true);
+  } catch (e) { log("Không cấp lại được quyền: " + (e && e.message || e), true); }
+});
+
+$("btnSettings").addEventListener("click", async () => {
+  await chrome.tabs.create({ url: "chrome://settings/downloads" });
 });
 
 $("askEach").addEventListener("change", async (e) => {
