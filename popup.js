@@ -70,6 +70,18 @@ async function refreshFolderLabel() {
   $("folderName").textContent = "Thư mục lưu: " + (s.folderName || "mặc định (Downloads của Chrome)");
   const h = await getDirHandle().catch(() => null);
   if (h && !s.folderName) $("folderName").textContent = "Thư mục lưu: " + (h.name || "(đã chọn)");
+  // Cảnh báo ngay khi mở popup nếu quyền ghi thư mục đã hết (hay gặp sau
+  // khi mở lại Chrome / tải lại extension) — để anh thấy trước khi tải.
+  const warnEl = $("folderWarn");
+  if (warnEl) {
+    if (h) {
+      const perm = await h.queryPermission({ mode: "readwrite" }).catch(() => "denied");
+      if (perm !== "granted") {
+        warnEl.hidden = false;
+        warnEl.textContent = "⚠️ Quyền ghi vào thư mục '" + (h.name || "") + "' đã hết — bấm 'Cho phép lại thư mục đã chọn' (và Allow khi Chrome hỏi). Nếu vẫn không được thì bấm 'Chọn thư mục lưu' và chọn lại đúng thư mục đó.";
+      } else warnEl.hidden = true;
+    } else warnEl.hidden = true;
+  }
 }
 
 $("btnFolder").addEventListener("click", async () => {
@@ -96,9 +108,11 @@ $("btnRegrant").addEventListener("click", async () => {
   try {
     const dir = await getDirHandle();
     if (!dir) { log("Chưa chọn thư mục nào — bấm 'Chọn thư mục lưu' trước.", true); return; }
+    const cur = await dir.queryPermission({ mode: "readwrite" }).catch(() => "denied");
+    if (cur === "denied") { log("Quyền ghi đã bị chặn hẳn — bấm 'Chọn thư mục lưu' và chọn lại đúng thư mục đó để cấp quyền mới.", true); return; }
     const perm = await dir.requestPermission({ mode: "readwrite" }).catch(() => "denied");
     if (perm === "granted") log("Đã cấp lại quyền ghi vào thư mục: " + (dir.name || ""));
-    else log("Chưa cấp được quyền — bấm Allow khi Chrome hỏi.", true);
+    else log("Chưa cấp được quyền — bấm Allow khi Chrome hỏi. Nếu không thấy hộp hỏi thì bấm 'Chọn thư mục lưu' và chọn lại thư mục.", true);
   } catch (e) { log("Không cấp lại được quyền: " + (e && e.message || e), true); }
 });
 
@@ -133,7 +147,7 @@ $("btnCurrent").addEventListener("click", async () => {
   try {
     const tab = await activeTab();
     const r = await chrome.tabs.sendMessage(tab.id, { type: "NAVADL_DOWNLOAD_CURRENT" });
-    if (r && r.ok) { log("Đã tải: " + r.filename + " (" + r.via + ")"); setProgress(1, 1, "Xong: " + r.filename); }
+    if (r && r.ok) { log("Đã tải: " + r.filename + " (" + r.via + ")" + (r.folderWarn ? " — " + r.folderWarn : "")); setProgress(1, 1, "Xong: " + r.filename); }
     else log("Tải lỗi: " + (r && r.error || "không rõ nguyên nhân"), true);
   } catch (e) { log("Tải lỗi: " + (e && e.message || e), true); }
   $("btnCurrent").disabled = false;
