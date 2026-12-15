@@ -39,3 +39,20 @@
 - Sửa: popup xin requestPermission NGAY trong cú bấm 'Chọn thư mục lưu' (có gesture); offscreen chỉ queryPermission, không gọi requestPermission nữa; thêm nút 'Cho phép lại thư mục đã chọn' và 'Mở cài đặt Downloads Chrome' trong popup; khi rơi về tải thường mà thư mục đã chọn thì báo rõ cho anh biết lý do.
 - Cách dùng đúng (không hỏi nữa): bỏ tích 'Hỏi nơi lưu mỗi lần tải' + tắt 'Ask where to save' trong chrome://settings/downloads + bấm 'Cho phép lại thư mục' sau mỗi lần mở lại Chrome.
 - Đã kiểm: node --check cả 4 file JS pass, manifest parse pass.
+
+## v1.0.3 (15/12) — sửa "vẫn hỏi nơi lưu + cứ save thì lỗi mạng"
+- Bằng chứng thật (ảnh anh gửi 15/12 11:40): 2 file UUID trong lịch sử tải, trạng thái
+  "Check internet connection". Nghĩa là extension đã rơi về tải thường
+  (chrome.downloads + link TikTok gốc): hộp Save As hiện tên UUID do CDN đặt,
+  rồi trình tải của Chrome bị CDN từ chối request (không có Referer/cookie của
+  trang) nên tải lỗi.
+- Sửa: (1) đã chọn thư mục thì KHÔNG rơi về tải thường nữa — ghi lỗi thì báo
+  đúng lý do bằng tiếng Việt (need-grant / fetch HTTP / Failed to fetch);
+  (2) host_permissions thêm CDN TikTok/IG (akamaized, tiktokv, tiktokcdn,
+  fbcdn, cdninstagram) để offscreen fetch không bị CORS chặn;
+  (3) chưa chọn thư mục thì background tự fetch bytes rồi tải qua blob URL
+  (tránh CDN từ chối + sai tên); (4) popup thêm nút "Kiểm tra ghi thư mục"
+  (ghi file navadl-test.txt, báo OK hay lỗi gì).
+- Test tay trên máy anh: bấm "Kiểm tra ghi thư mục" phải ra OK; tải 1 video
+  trên @satisfyingfinds09 phải về thẳng thư mục, tên 1-TikTok_...mp4, không
+  hộp Save As. Nếu vẫn lỗi thì chụp đúng dòng báo lỗi (giờ nó nói rõ lý do).
