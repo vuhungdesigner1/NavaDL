@@ -56,3 +56,18 @@
 - Test tay trên máy anh: bấm "Kiểm tra ghi thư mục" phải ra OK; tải 1 video
   trên @satisfyingfinds09 phải về thẳng thư mục, tên 1-TikTok_...mp4, không
   hộp Save As. Nếu vẫn lỗi thì chụp đúng dòng báo lỗi (giờ nó nói rõ lý do).
+
+## v1.0.4 (15/12) — sửa "lên 1.0.3 vẫn lỗi thu hồi quyền ghi"
+- Bằng chứng thật (ảnh anh gửi 15/12 14:09): alert "Chrome đã thu hồi quyền ghi
+  vào thư mục đã chọn". Đây là hành vi thật của Chrome: quyền ghi của thư mục
+  đã chọn hay bị thu hồi sau khi mở lại Chrome / tải lại extension, nên lần
+  tải sau offscreen queryPermission != granted -> need-grant.
+- Sửa: (1) ghi thư mục lỗi thì KHÔNG để mất video nữa — tải tạm về Downloads
+  bằng bytes tự fetch qua blob URL (tên chuẩn), đồng thời báo rõ cần cấp lại
+  quyền; (2) mở popup là tự kiểm tra quyền ghi và hiện cảnh báo đỏ ngay nếu
+  đã hết; (3) nút "Cho phép lại" phát hiện trạng thái bị chặn hẳn (denied)
+  thì bảo chọn lại thư mục thay vì xin quyền vô ích.
+- Test tay trên máy anh: mở popup xem có cảnh báo đỏ không; bấm "Cho phép
+  lại" (Allow khi hỏi) hoặc chọn lại thư mục; tải 1 video phải về thẳng thư
+  mục, tên 1-TikTok_...mp4. Nếu quyền vẫn chết thì file vẫn tải được về
+  Downloads kèm cảnh báo, không lỗi nữa.
