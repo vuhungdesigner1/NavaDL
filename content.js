@@ -250,7 +250,6 @@
       if (!meta.url) { alert("NavaDL: không lấy được link video này (TikTok/IG có thể đã đổi cách nhúng video). Thử mở hẳn video đó ra rồi bấm nút lại."); return; }
       const res = await chrome.runtime.sendMessage({ type: "NAVADL_DOWNLOAD_SINGLE", meta });
       if (res && res.ok === false) alert("NavaDL: " + (res.error || "không tải được video này."));
-      else if (res && res.warnFolder) alert("NavaDL: Chrome đã thu hồi quyền ghi vào thư mục anh chọn, nên file này tải về bằng cách thường (có thể hiện hộp Save As). Bấm icon NavaDL → 'Cho phép lại thư mục đã chọn' rồi tải lại là hết.");
     } catch (err) {
       alert("NavaDL: " + (err && err.message ? err.message : err));
     } finally {
