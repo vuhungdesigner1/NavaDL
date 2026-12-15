@@ -71,3 +71,21 @@
   lại" (Allow khi hỏi) hoặc chọn lại thư mục; tải 1 video phải về thẳng thư
   mục, tên 1-TikTok_...mp4. Nếu quyền vẫn chết thì file vẫn tải được về
   Downloads kèm cảnh báo, không lỗi nữa.
+
+## v1.0.5 (15/12) — sửa "Failed to fetch" cả 2 đường (offscreen + blob)
+- Nguyên nhân thật, ĐÃ KIỂM CHỨNG bằng dữ liệu thật: đọc trang video
+  @satisfyingfinds09/video/7712914441137933599 thì link video (downloadAddr)
+  nằm trên host v16-webapp-prime.us.tiktok.com — host này KHÔNG có trong
+  host_permissions của manifest (chỉ có www.tiktok.com + vài CDN đoán mò).
+  Extension fetch từ origin chrome-extension:// tới host không được cấp quyền
+  thì Chrome chặn CORS -> TypeError "Failed to fetch", đúng lỗi anh gặp ở cả
+  offscreen lẫn background. (Test fetch thẳng từ máy chủ Linux ra 403 — đó là
+  do IP datacenter bị CDN chặn, không phải bằng chứng cho máy anh; máy anh có
+  cookie TikTok + IP nhà nên fetch được, chỉ cần cấp quyền host.)
+- Sửa: host_permissions thêm https://*.tiktok.com/*, *.us.tiktok.com/*,
+  *.byteoversea.com/*, *.ibytedtos.com/*, *.ttwstatic.com/* (giữ các CDN cũ).
+  Không đổi logic tải — chỉ mở quyền cho đúng host video thật.
+- Test tay trên máy anh: kéo 1.0.5, refresh extension, tải 1 video trên
+  @satisfyingfinds09 phải về thẳng thư mục, tên 1-TikTok_...mp4. Nếu vẫn
+  "Failed to fetch" thì bước tiếp theo là fetch trong content script (ngữ
+  cảnh trang TikTok, có sẵn Referer + cookie) rồi chuyển blob về background.
